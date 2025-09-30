@@ -1,3 +1,6 @@
+
+console.log('popup.js loaded');
+
 const sendMessageId = document.getElementById("sendmessageid");
 if (sendMessageId) {
     sendMessageId.onclick = function() {
