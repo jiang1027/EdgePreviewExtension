@@ -12,6 +12,15 @@
     "action": {
         "default_popup": "popup/popup.html"
     },
+    "background": {
+        "service_worker": "background.js"
+    },
+    "permissions": [
+        "contextMenus"
+    ],
+    "host_permissions": [
+        "<all_urls>"
+    ],
     "content_scripts": [
         {
             "matches": [

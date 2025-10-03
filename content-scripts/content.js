@@ -9,6 +9,12 @@ log('CurrentUrl: ' + CurrentUrl);
 
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     log(`receive message: ${JSON.stringify(request)}`);
+    
+    // 处理来自 background 的预览请求
+    if (request.action === 'preview-link') {
+        previewUrl(request.url);
+        sendResponse({ success: true });
+    }
 });
 
 async function fetchPage(url) {
@@ -142,55 +148,58 @@ function hasModifierKey(ev) {
     return ev.ctrlKey || ev.shiftKey || ev.altKey || ev.metaKey;
 }
 
+// 预览指定 URL 的函数
+function previewUrl(url) {
+    log('Previewing URL: ' + url);
+    
+    // 显示悬浮窗口（滑入动画）
+    showFloatingWindow();
+
+    // 更新工具栏标题
+    const floatingWindow = $('#my-floating-window');
+    const title = floatingWindow.find('span').first();
+    title.text('加载中...');
+
+    fetchPage(url).then(content => {
+        const iframe = $('#my-iframe')[0];
+        if (iframe) {
+            // 获取基础 URL
+            const baseUrl = new URL(url).origin + new URL(url).pathname.substring(0, new URL(url).pathname.lastIndexOf('/') + 1);
+            
+            // 添加 base 标签和 CSP
+            let modifiedHtml = content;
+            const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src *; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline';">`;
+            
+            if (modifiedHtml.includes('<head>')) {
+                modifiedHtml = modifiedHtml.replace('<head>', `<head><base href="${baseUrl}">${cspMeta}`);
+            } else {
+                modifiedHtml = `<head><base href="${baseUrl}">${cspMeta}</head>` + modifiedHtml;
+            }
+
+            // 使用 srcdoc 加载内容
+            iframe.srcdoc = modifiedHtml;
+
+            // 更新工具栏标题
+            const pageTitle = new URL(url).hostname;
+            title.text(pageTitle);
+        }
+    })
+    .catch(error => {
+        log('Error fetching page: ' + error);
+        title.text('加载失败');
+        
+        // 3秒后自动隐藏失败提示
+        setTimeout(() => {
+            hideFloatingWindow();
+        }, 3000);
+    });
+}
+
 async function setupEvents() {
     $(window).on('load', function () {
         log('window loaded');
 
         createPreviewFrame();
-    });
-
-    $(document).on('click', 'a', function (e) {
-        const href = e.currentTarget.href;
-        log('link clicked: ' + $(e.target).text());
-
-        if (hasModifierKey(e)) {
-            return true; // 允许默认行为
-        }
-
-        fetchPage(href).then(content => {
-            const iframe = $('#my-iframe')[0];
-            if (iframe) {
-                // 获取基础 URL
-                const baseUrl = new URL(href).origin + new URL(href).pathname.substring(0, new URL(href).pathname.lastIndexOf('/') + 1);
-                
-                // 添加 base 标签和 CSP
-                let modifiedHtml = content;
-                const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src *; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline';">`;
-                
-                if (modifiedHtml.includes('<head>')) {
-                    modifiedHtml = modifiedHtml.replace('<head>', `<head><base href="${baseUrl}">${cspMeta}`);
-                } else {
-                    modifiedHtml = `<head><base href="${baseUrl}">${cspMeta}</head>` + modifiedHtml;
-                }
-
-                // 使用 srcdoc 加载内容
-                iframe.srcdoc = modifiedHtml;
-
-                showFloatingWindow();
-            }
-        })
-        .catch (error => {
-            log('Error fetching page: ' + error);
-            log('Falling back to default link behavior');
-           
-            // 回退到默认行为：跳转到链接
-            window.location.href = href;
-        });
-
-        log('click event handler finished.');
-
-        e.preventDefault();
-        return false;
     });
 }
 
