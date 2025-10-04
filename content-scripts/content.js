@@ -18,130 +18,91 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
 });
 
 async function fetchPage(url) {
-    const response = await fetch(url);
+    const response = await fetch(url, {
+        method: 'HEAD'  // 先用 HEAD 请求检查内容类型
+    });
+    
     if (!response.ok) {
         log('Network response was not ok: ' + response.statusText);
         throw new Error('Network response was not ok: ' + response.statusText);
     }
 
-    // return raw HTML content in response
-    // 
-    const text = await response.text();
-    log('Fetched page content length: ' + text.length);
+    // 检查 Content-Type
+    const contentType = response.headers.get('Content-Type') || '';
+    log('Content-Type: ' + contentType);
+    
+    // 只处理 HTML 内容
+    if (!contentType.includes('text/html')) {
+        log('Not HTML content, opening in new tab instead');
+        throw new Error('NOT_HTML');
+    }
+
+    // 如果是 HTML，再发起 GET 请求获取内容
+    const fullResponse = await fetch(url);
+    if (!fullResponse.ok) {
+        throw new Error('Network response was not ok: ' + fullResponse.statusText);
+    }
+    
+    const text = await fullResponse.text();
+    log('Fetched HTML content length: ' + text.length);
     log(text.slice(0, 1000)); 
     return text;
 }
 
 // 显示悬浮窗口的函数
 function showFloatingWindow() {
-    const floatingWindow = $('#my-floating-window');
-    floatingWindow.css('right', '0'); // 滑入到正常位置
+    const floatingWindow = document.getElementById('my-floating-window');
+    if (floatingWindow) {
+        floatingWindow.classList.add('show');
+    }
 }
 
 // 隐藏悬浮窗口的函数
 function hideFloatingWindow() {
-    const floatingWindow = $('#my-floating-window');
-    floatingWindow.css('right', '-33.33vw'); // 滑出到右侧外
+    const floatingWindow = document.getElementById('my-floating-window');
+    if (floatingWindow) {
+        floatingWindow.classList.remove('show');
+        
+        // 可选：清空 iframe 内容以释放资源
+        setTimeout(() => {
+            const iframe = document.getElementById('my-iframe');
+            if (iframe && !floatingWindow.classList.contains('show')) {
+                iframe.srcdoc = '';
+            }
+        }, 300); // 等待动画完成后清空
+    }
 }
 
-
-function createPreviewFrame() {
-    // 创建悬浮窗口容器
-    const floatingWindow = document.createElement('div');
-    floatingWindow.id = "my-floating-window";
-    $(floatingWindow).css({
-        padding: '5px',
-        position: 'fixed',
-        top: 0,
-        right: '-33.33vw', // 初始位置在屏幕右侧外
-        width: '33.33vw', // 视口宽度的1/3
-        height: '100vh',   // 视口高度的100%
-        zIndex: 9999,
-        backgroundColor: 'white',
-        boxShadow: '-2px 0 8px rgba(0,0,0,0.3)',
-        display: 'flex',
-        flexDirection: 'column',
-        fontFamily: 'Arial, sans-serif',
-        transition: 'right 0.3s ease-in-out' // 添加滑动动画
-    });
-
-    // 创建工具栏
-    const toolbar = document.createElement('div');
-    toolbar.id = "my-floating-toolbar";
-    $(toolbar).css({
-        width: '100%',
-        height: '40px',
-        backgroundColor: '#f0f0f0',
-        borderBottom: '1px solid #ccc',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '0 10px',
-        boxSizing: 'border-box',
-    });
-
-    // 创建标题
-    const title = document.createElement('span');
-    title.textContent = '页面预览';
-    $(title).css({
-        fontSize: '14px',
-        fontWeight: 'bold',
-        color: '#333'
-    });
-
-    // 创建关闭按钮
-    const closeButton = document.createElement('button');
-    closeButton.textContent = '×';
-    closeButton.id = "close-floating-window";
-    $(closeButton).css({
-        width: '30px',
-        height: '30px',
-        backgroundColor: '#ff4444',
-        color: 'white',
-        border: 'none',
-        borderRadius: '50%',
-        fontSize: '18px',
-        fontWeight: 'bold',
-        cursor: 'pointer',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center'
-    });
-
-    // 关闭按钮悬停效果
-    $(closeButton).hover(
-        function() { $(this).css('backgroundColor', '#ff6666'); },
-        function() { $(this).css('backgroundColor', '#ff4444'); }
-    );
-
-    // 关闭按钮点击事件 - 带滑动隐藏动画
-    $(closeButton).on('click', function() {
-        hideFloatingWindow();
-    });
-
-    // 组装工具栏
-    toolbar.appendChild(title);
-    toolbar.appendChild(closeButton);
-
-    // 创建 iframe
-    const iframe = document.createElement('iframe');
-    iframe.id = "my-iframe";
-    $(iframe).css({
-        width: '100%',
-        height: 'calc(100% - 40px)', // 减去工具栏高度
-        border: 'none',
-        backgroundColor: 'white'
-    });
-
-    // 组装悬浮窗口
-    floatingWindow.appendChild(toolbar);
-    floatingWindow.appendChild(iframe);
-
-    // 将悬浮窗口添加到页面
-    document.body.appendChild(floatingWindow);
-
-    // 默认显示悬浮窗口（滑入动画）
-    // showFloatingWindow();
+// 从外部HTML文件加载预览框架
+async function createPreviewFrame() {
+    try {
+        // 加载HTML模板
+        const templateUrl = chrome.runtime.getURL('content-scripts/preview-frame.html');
+        const response = await fetch(templateUrl);
+        const html = await response.text();
+        
+        // 创建临时容器来解析HTML
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = html;
+        
+        // 获取预览框架元素
+        const floatingWindow = tempDiv.querySelector('#my-floating-window');
+        
+        if (floatingWindow) {
+            // 将预览框架添加到页面
+            document.body.appendChild(floatingWindow);
+            
+            // 绑定关闭按钮事件
+            const closeButton = floatingWindow.querySelector('#close-floating-window');
+            if (closeButton) {
+                closeButton.addEventListener('click', hideFloatingWindow);
+            }
+            
+            log('Preview frame created successfully');
+        }
+    } catch (error) {
+        log('Error creating preview frame: ' + error);
+    }
 }
 
 function hasModifierKey(ev) {
@@ -152,23 +113,40 @@ function hasModifierKey(ev) {
 function previewUrl(url) {
     log('Previewing URL: ' + url);
     
-    // 显示悬浮窗口（滑入动画）
-    showFloatingWindow();
-
     // 更新工具栏标题
-    const floatingWindow = $('#my-floating-window');
-    const title = floatingWindow.find('span').first();
-    title.text('加载中...');
+    const floatingWindow = document.getElementById('my-floating-window');
+    if (!floatingWindow) return;
+    
+    const title = floatingWindow.querySelector('.title');
+    if (title) {
+        title.textContent = '加载中...';
+    }
+
+    // 清空 iframe 内容
+    const iframe = document.getElementById('my-iframe');
+    if (iframe) {
+        iframe.srcdoc = '';
+    }
 
     fetchPage(url).then(content => {
-        const iframe = $('#my-iframe')[0];
+        const iframe = document.getElementById('my-iframe');
         if (iframe) {
+            // 显示悬浮窗口（滑入动画）
+            showFloatingWindow();
+
+
             // 获取基础 URL
             const baseUrl = new URL(url).origin + new URL(url).pathname.substring(0, new URL(url).pathname.lastIndexOf('/') + 1);
             
             // 添加 base 标签和 CSP
             let modifiedHtml = content;
-            const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src *; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline';">`;
+            
+            // CSP 策略选择：
+            // 选项 1（当前）：允许脚本执行 - 完整功能预览，但安全性较低
+            const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src *; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline'; img-src * data:; font-src *; connect-src *;">`;
+            
+            // 选项 2（安全）：禁用脚本 - 只显示静态内容，更安全
+            // const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src * data:; style-src * 'unsafe-inline'; font-src *;">`;
             
             if (modifiedHtml.includes('<head>')) {
                 modifiedHtml = modifiedHtml.replace('<head>', `<head><base href="${baseUrl}">${cspMeta}`);
@@ -181,17 +159,17 @@ function previewUrl(url) {
 
             // 更新工具栏标题
             const pageTitle = new URL(url).hostname;
-            title.text(pageTitle);
+            if (title) {
+                title.textContent = pageTitle;
+            }
         }
     })
     .catch(error => {
         log('Error fetching page: ' + error);
-        title.text('加载失败');
-        
-        // 3秒后自动隐藏失败提示
-        setTimeout(() => {
-            hideFloatingWindow();
-        }, 3000);
+
+        // use browser default behavior for non-HTML links or errors
+        window.location.href = url;
+        hideFloatingWindow();
     });
 }
 
