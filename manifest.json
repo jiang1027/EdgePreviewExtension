@@ -27,14 +27,20 @@
               "<all_urls>"
             ],
             "js": [
-                "src/jquery-3.7.1.js",
+                "content-scripts/jquery-3.7.1.js",
                 "content-scripts/content.js"
+            ],
+            "css": [
+                "content-scripts/preview-frame.css"
             ]
         }
     ],
     "web_accessible_resources": [
         {
-            "resources": ["images/*.jpeg"],
+            "resources": [
+                "images/*.jpeg",
+                "content-scripts/preview-frame.html"
+            ],
             "matches": ["<all_urls>"]
         }
     ]
